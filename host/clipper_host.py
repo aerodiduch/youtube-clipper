@@ -6,12 +6,15 @@ called by absolute path (see TOOLS). stdout carries only protocol frames:
 a 4-byte little-endian length followed by UTF-8 JSON. Everything else goes to
 the log file.
 """
+import glob
 import json
 import os
 import re
+import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 HOME = os.path.expanduser("~")
@@ -30,7 +33,7 @@ FORMAT = (
     "/bv*[height<=1080]+ba/b"
 )
 TIME_RE = re.compile(rb"time=(\d+):(\d+):(\d+(?:\.\d+)?)")
-VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
 def log(*parts):
@@ -74,11 +77,20 @@ def unique_path(base):
     return path
 
 
+def remove_partials(out_path):
+    # unique_path() picked a name nothing used, so every "<name>.*" is from this run.
+    for path in glob.glob(glob.escape(out_path[:-4]) + ".*"):
+        try:
+            os.remove(path)
+        except OSError as exc:
+            log("could not remove", path, repr(exc))
+
+
 def clip(msg):
     video_id = msg.get("videoId", "")
     start = float(msg["start"])
     end = float(msg["end"])
-    if not VIDEO_ID_RE.match(video_id) or not (0 <= start < end) or end - start > 3600:
+    if not VIDEO_ID_RE.fullmatch(video_id) or not (0 <= start < end) or end - start > 3600:
         send({"type": "error", "message": "Pedido inválido"})
         return
     duration = end - start
@@ -90,6 +102,7 @@ def clip(msg):
     out_path = unique_path(base)
     cmd = [
         TOOLS["yt_dlp"],
+        "--ignore-config",
         "--js-runtimes", f"node:{TOOLS['node']}",
         "--ffmpeg-location", TOOLS["ffmpeg"],
         "--no-playlist", "--newline",
@@ -97,13 +110,31 @@ def clip(msg):
         "--merge-output-format", "mp4",
         "--download-sections", f"*{start:.3f}-{end:.3f}",
         "--force-keyframes-at-cuts",
-        "-o", out_path[:-4] + ".%(ext)s",
+        # "%" in a title would be read as a yt-dlp template field.
+        "-o", out_path[:-4].replace("%", "%%") + ".%(ext)s",
         f"https://www.youtube.com/watch?v={video_id}",
     ]
     log("clip", video_id, start, end, "->", out_path)
     send({"type": "progress", "pct": 0})
     t0 = time.time()
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, start_new_session=True,
+    )
+    cancelled = threading.Event()
+
+    def cancel_on_eof():
+        # The browser closes our stdin when the panel closes or the tab navigates:
+        # stop yt-dlp and ffmpeg instead of finishing a file nobody wants.
+        # os.read, not sys.stdin: Python 3.9 aborts at exit with a reader thread on sys.stdin.
+        if not os.read(0, 1):
+            cancelled.set()
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+    threading.Thread(target=cancel_on_eof, daemon=True).start()
     assert proc.stdout is not None
     fd = proc.stdout.fileno()
     tail = []
@@ -128,7 +159,11 @@ def clip(msg):
                     last_pct = pct
                     send({"type": "progress", "pct": pct})
     code = proc.wait()
-    if code != 0 or not os.path.exists(out_path):
+    if cancelled.is_set() or code != 0 or not os.path.exists(out_path):
+        remove_partials(out_path)
+        if cancelled.is_set():
+            log("cancelled", out_path)
+            return
         log("yt-dlp failed", code, "\n".join(tail))
         err = next((l for l in reversed(tail) if "ERROR" in l), tail[-1] if tail else "")
         send({"type": "error", "message": err.strip()[:300] or f"yt-dlp terminó con código {code}"})
@@ -149,9 +184,10 @@ def main():
         elif cmd == "clip":
             clip(msg)
         elif cmd == "reveal":
-            path = msg.get("path", "")
+            path = os.path.realpath(msg.get("path", ""))
             if path.startswith(OUT_DIR + os.sep) and os.path.exists(path):
-                subprocess.run(["/usr/bin/open", "-R", path], check=False)
+                subprocess.run(["/usr/bin/open", "-R", path], check=False,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             send({"type": "ok"})
         else:
             send({"type": "error", "message": "Comando desconocido"})

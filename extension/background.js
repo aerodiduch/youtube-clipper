@@ -18,12 +18,13 @@ chrome.runtime.onConnect.addListener((port) => {
       try { port.postMessage(msg); } catch (_) { /* tab closed */ }
     });
     native.onDisconnect.addListener(() => {
-      if (finished) return;
+      // Read lastError even after "done": the host exiting sets it too.
       const err = chrome.runtime.lastError && chrome.runtime.lastError.message;
+      if (finished) return;
       try { port.postMessage({ type: "error", message: hostError(err) }); } catch (_) {}
     });
     port.onDisconnect.addListener(() => { if (!finished) native.disconnect(); });
-    native.postMessage({ cmd: "clip", ...job });
+    native.postMessage({ ...job, cmd: "clip" });
   });
 });
 

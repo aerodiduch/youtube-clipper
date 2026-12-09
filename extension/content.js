@@ -15,7 +15,8 @@
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
   function fmt(t, decimals = 1) {
-    const neg = t < 0; t = Math.abs(t);
+    const neg = t < 0;
+    t = Math.round(Math.abs(t) * 10 ** decimals) / 10 ** decimals;   // 119.97 -> 2:00,0, not 1:60,0
     const h = Math.floor(t / 3600);
     const m = Math.floor((t % 3600) / 60);
     const s = t % 60;
@@ -100,19 +101,20 @@
         </div>
       </div>`;
     const anchor = $("ytd-watch-flexy #below") || $("#below");
-    anchor.parentNode.insertBefore(panel, anchor);
+    if (anchor) anchor.parentNode.insertBefore(panel, anchor);
+    else $("#movie_player").after(panel);
 
     // YouTube listens to keys globally; keep them inside the panel.
     panel.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.target.classList.contains("ytc-strip")) stripKeys(e);
+      if (e.target.classList.contains("ytc-strip") && !locked()) stripKeys(e);
     });
 
     $(".ytc-prev", panel).onclick = () => shift(-STEP);
     $(".ytc-next", panel).onclick = () => shift(STEP);
-    $(".ytc-set-a", panel).onclick = () => setA(state.video.currentTime);
-    $(".ytc-set-b", panel).onclick = () => setB(state.video.currentTime);
-    $(".ytc-play", panel).onclick = () => (state.previewing ? stopPreview() : startPreview());
+    $(".ytc-set-a", panel).onclick = () => { if (!locked()) setA(state.video.currentTime); };
+    $(".ytc-set-b", panel).onclick = () => { if (!locked()) setB(state.video.currentTime); };
+    $(".ytc-play", panel).onclick = () => (state.previewing ? stopPreview() : !locked() && startPreview());
     $(".ytc-go", panel).onclick = download;
     $(".ytc-close", panel).onclick = close;
     drawTicks();
@@ -128,7 +130,7 @@
   function bindDrag() {
     const strip = $(".ytc-strip", panel);
     strip.addEventListener("pointerdown", (e) => {
-      if (state.busy) return;
+      if (e.button !== 0 || locked()) return;
       e.preventDefault();
       strip.focus({ preventScroll: true });
       const t0 = timeAt(e.clientX);
@@ -137,20 +139,28 @@
       else if (e.target.classList.contains("ytc-h-b")) mode = "b";
       else if (e.target.classList.contains("ytc-sel")) mode = "move";
       const a0 = state.a, b0 = state.b;
+      // Where on the handle it was grabbed, so a click without moving changes nothing.
+      const grab = mode === "a" ? t0 - a0 : mode === "b" ? t0 - b0 : 0;
       stopPreview();
       const onMove = (ev) => {
-        const t = timeAt(ev.clientX);
-        if (mode === "a") setA(t);
-        else if (mode === "b") setB(t);
+        const t = timeAt(ev.clientX) - grab;
+        if (mode === "a") { setA(t); seek(state.a); }
+        else if (mode === "b") { setB(t); seek(state.b); }
         else if (mode === "move") {
           const d = clamp(t - t0, -a0, state.dur - b0);
           state.a = a0 + d; state.b = b0 + d; seek(state.a); render();
         } else seek(t);
       };
-      onMove(e);
+      const end = () => {
+        strip.removeEventListener("pointermove", onMove);
+        strip.removeEventListener("pointerup", end);
+        strip.removeEventListener("pointercancel", end);
+      };
+      if (mode === "seek") onMove(e);
       strip.setPointerCapture(e.pointerId);
       strip.addEventListener("pointermove", onMove);
-      strip.addEventListener("pointerup", () => strip.removeEventListener("pointermove", onMove), { once: true });
+      strip.addEventListener("pointerup", end);
+      strip.addEventListener("pointercancel", end);
     });
   }
 
@@ -159,27 +169,31 @@
     const step = e.shiftKey ? 1 : 1 / 30;
     if (e.key === "ArrowLeft") { e.preventDefault(); seek(v.currentTime - step); }
     else if (e.key === "ArrowRight") { e.preventDefault(); seek(v.currentTime + step); }
-    else if (e.key === "i" || e.key === "I") setA(v.currentTime);
-    else if (e.key === "o" || e.key === "O") setB(v.currentTime);
+    else if (e.key === "i" || e.key === "I") { setA(v.currentTime); seek(state.a); }
+    else if (e.key === "o" || e.key === "O") { setB(v.currentTime); seek(state.b); }
     else if (e.key === " ") { e.preventDefault(); state.previewing ? stopPreview() : startPreview(); }
   }
 
+  // Never seek to the very end: that fires "ended" and YouTube's autoplay moves on.
+  const lastFrame = () => state.dur - 0.1;
   function seek(t) {
-    state.video.currentTime = clamp(t, state.ws, state.ws + state.win);
+    state.video.currentTime = clamp(t, state.ws, Math.min(state.ws + state.win, lastFrame()));
   }
+  // During an ad or a download the marks stay as they are.
+  const locked = () => state.busy || adShowing();
   // In and out are absolute times: they stay put when the window moves, so a
   // clip can start in one window and end in a later one.
   function setA(t) {
     t = clamp(t, 0, state.dur - MIN_CLIP);
     if (t > state.b - MIN_CLIP) state.b = Math.min(state.dur, Math.max(t + MIN_CLIP, state.ws + state.win));
     state.a = t;
-    seek(state.a); render();
+    render();
   }
   function setB(t) {
     t = clamp(t, MIN_CLIP, state.dur);
     if (t < state.a + MIN_CLIP) state.a = Math.max(0, Math.min(t - MIN_CLIP, state.ws));
     state.b = t;
-    seek(state.b); render();
+    render();
   }
   function shift(d) {
     const ws = clamp(state.ws + d, 0, state.dur - state.win);
@@ -208,7 +222,7 @@
   function tick() {
     if (!state) return;
     const v = state.video;
-    if (state.previewing && v.currentTime >= state.b) {
+    if (state.previewing && !adShowing() && v.currentTime >= Math.min(state.b, lastFrame())) {
       v.currentTime = state.a;   // loop the selection
     }
     const head = $(".ytc-head", panel);
@@ -270,7 +284,16 @@
     go.style.setProperty("--p", "0%");
     setMsg("");
     render();
-    const port = chrome.runtime.connect({ name: "clip" });
+    let port;
+    try {
+      port = chrome.runtime.connect({ name: "clip" });
+    } catch (_) {
+      state.busy = false;
+      go.disabled = false; go.textContent = "Bajar"; go.style.removeProperty("--p");
+      render();
+      setMsg("La extensión se actualizó: recargá la página.", "err");
+      return;
+    }
     state.port = port;
     const finish = () => {
       if (!state) return;
