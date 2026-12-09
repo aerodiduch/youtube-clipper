@@ -78,9 +78,9 @@
     panel.className = "ytc-panel";
     panel.innerHTML = `
       <div class="ytc-strip" tabindex="0" aria-label="Ventana de un minuto">
-        <div class="ytc-ticks"></div>
         <div class="ytc-shade ytc-shade-l"></div>
         <div class="ytc-shade ytc-shade-r"></div>
+        <div class="ytc-ticks"></div>
         <div class="ytc-sel"><span class="ytc-h ytc-h-a" aria-label="Entrada"></span><span class="ytc-h ytc-h-b" aria-label="Salida"></span></div>
         <div class="ytc-head"></div>
       </div>
@@ -266,7 +266,7 @@
     state.busy = true;
     const go = $(".ytc-go", panel);
     go.disabled = true;
-    go.textContent = "0 %";
+    go.textContent = "Bajando";   // yt-dlp first spends a few seconds reading the video page
     go.style.setProperty("--p", "0%");
     setMsg("");
     render();
@@ -281,13 +281,13 @@
     port.onMessage.addListener((msg) => {
       if (!state) return;
       if (msg.type === "progress") {
-        go.textContent = msg.pct + " %";
+        if (msg.pct > 0) go.textContent = msg.pct + " %";
         go.style.setProperty("--p", msg.pct + "%");
       } else if (msg.type === "done") {
         finish();
         const name = msg.path.split("/").pop();
         const m = $(".ytc-msg", panel);
-        setMsg("", "ok");
+        setMsg("");
         const link = document.createElement("button");
         link.className = "ytc-link";
         link.textContent = "Mostrar en Finder";

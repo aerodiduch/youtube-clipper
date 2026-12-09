@@ -85,8 +85,9 @@ def clip(msg):
     base = os.path.join(
         OUT_DIR, f"{safe_name(msg.get('title'))} ({fmt_time(start)} a {fmt_time(end)})"
     )
+    # yt-dlp writes the final name itself: a process started by the browser
+    # may not be allowed to rename files inside ~/Downloads.
     out_path = unique_path(base)
-    tmp_tpl = out_path[:-4] + ".part-clip.%(ext)s"
     cmd = [
         TOOLS["yt_dlp"],
         "--js-runtimes", f"node:{TOOLS['node']}",
@@ -96,7 +97,7 @@ def clip(msg):
         "--merge-output-format", "mp4",
         "--download-sections", f"*{start:.3f}-{end:.3f}",
         "--force-keyframes-at-cuts",
-        "-o", tmp_tpl,
+        "-o", out_path[:-4] + ".%(ext)s",
         f"https://www.youtube.com/watch?v={video_id}",
     ]
     log("clip", video_id, start, end, "->", out_path)
@@ -127,14 +128,12 @@ def clip(msg):
                     last_pct = pct
                     send({"type": "progress", "pct": pct})
     code = proc.wait()
-    produced = tmp_tpl.replace("%(ext)s", "mp4")
-    if code != 0 or not os.path.exists(produced):
+    if code != 0 or not os.path.exists(out_path):
         log("yt-dlp failed", code, "\n".join(tail))
         err = next((l for l in reversed(tail) if "ERROR" in l), tail[-1] if tail else "")
         send({"type": "error", "message": err.strip()[:300] or f"yt-dlp terminó con código {code}"})
         return
-    os.replace(produced, out_path)
-    log("done", out_path, f"{time.time() - t0:.1f}s")
+    log("done", out_path, f"{time.time() - t0:.1f}s", "\n" + "\n".join(tail[-8:]))
     send({"type": "done", "path": out_path, "seconds": round(time.time() - t0, 1)})
 
 
