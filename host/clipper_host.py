@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Native messaging host for the YouTube Clipper extension.
 
-Brave/Chrome start this process with a minimal environment, so every tool is
-called by absolute path (see TOOLS). stdout carries only protocol frames:
+Brave/Chrome start this process with a minimal environment (no Homebrew in
+PATH), so the tools are looked up in the usual install folders (see TOOLS). stdout carries only protocol frames:
 a 4-byte little-endian length followed by UTF-8 JSON. Everything else goes to
 the log file.
 """
@@ -18,11 +18,23 @@ import threading
 import time
 
 HOME = os.path.expanduser("~")
+SEARCH_DIRS = [os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", os.path.join(HOME, ".deno/bin")]
+
+
+def find_tool(*names):
+    for name in names:
+        for folder in SEARCH_DIRS:
+            path = os.path.join(folder, name)
+            if os.access(path, os.X_OK):
+                return path
+    return None
+
+
 TOOLS = {
-    "yt_dlp": os.path.join(HOME, ".local/bin/yt-dlp"),
-    "ffmpeg": "/opt/homebrew/bin/ffmpeg",
-    "ffprobe": "/opt/homebrew/bin/ffprobe",
-    "node": "/opt/homebrew/bin/node",
+    "yt-dlp": find_tool("yt-dlp"),
+    "ffmpeg": find_tool("ffmpeg"),
+    # yt-dlp needs a JavaScript runtime for YouTube; it prefers deno.
+    "deno or node": find_tool("deno", "node"),
 }
 OUT_DIR = os.path.join(HOME, "Downloads")
 LOG_PATH = os.path.join(HOME, "Library/Logs/youtube-clipper.log")
@@ -100,10 +112,11 @@ def clip(msg):
     # yt-dlp writes the final name itself: a process started by the browser
     # may not be allowed to rename files inside ~/Downloads.
     out_path = unique_path(base)
+    js = TOOLS["deno or node"]
     cmd = [
-        TOOLS["yt_dlp"],
+        TOOLS["yt-dlp"],
         "--ignore-config",
-        "--js-runtimes", f"node:{TOOLS['node']}",
+        "--js-runtimes", f"{os.path.basename(js)}:{js}",
         "--ffmpeg-location", TOOLS["ffmpeg"],
         "--no-playlist", "--newline",
         "-f", FORMAT,
@@ -178,9 +191,11 @@ def main():
         return
     try:
         cmd = msg.get("cmd")
+        missing = [name for name, path in TOOLS.items() if not path]
         if cmd == "ping":
-            missing = [k for k, p in TOOLS.items() if not os.path.exists(p)]
             send({"type": "pong", "missing": missing})
+        elif cmd == "clip" and missing:
+            send({"type": "error", "message": "Falta instalar en la Mac: " + ", ".join(missing)})
         elif cmd == "clip":
             clip(msg)
         elif cmd == "reveal":

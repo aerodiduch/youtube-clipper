@@ -1,35 +1,66 @@
 # YouTube Clipper
 
-Extensión para Brave (o Chrome) que recorta un pedazo del video de YouTube que estás mirando y lo baja a la Mac como MP4, sin bajar el video entero.
+[![License: MIT](https://img.shields.io/github/license/aerodiduch/youtube-clipper)](LICENSE) ![macOS](https://img.shields.io/badge/macOS-555555?logo=apple&logoColor=white) ![Brave](https://img.shields.io/badge/browser-Brave-FB542B?logo=brave&logoColor=white) ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
 
-En el reproductor aparece un botón con una tijera. Al tocarlo se abre, debajo del video, una tira de un minuto alrededor de donde está parado. Ahí marcás la entrada y la salida, lo probás y tocás **Bajar**. El archivo queda en `~/Downloads` con el título del video y el rango, por ejemplo `Big Buck Bunny (5m01s a 5m16s).mp4`.
+[Español](README.es.md)
 
-## Cómo funciona
+![A laptop with a video player and a trimming strip below it, and a phone with a chat sticker next to it](docs/cover.jpg)
 
-YouTube ya no deja pedir pedazos del video desde la página: el reproductor web usa SABR (pedidos POST con un formato propio), así que la extensión no baja nada por su cuenta. Le pasa el video y el rango a un ayudante en la Mac (`host/clipper_host.py`) por *native messaging*, el canal oficial de Chrome para hablar con un programa local. El ayudante corre `yt-dlp` con `--download-sections`, que baja solo ese rango, y `ffmpeg` corta en el cuadro exacto (`--force-keyframes-at-cuts`).
+A Brave extension that cuts a piece of the YouTube video you're watching and saves it to your Mac as an MP4, without downloading the whole video. I only tested it in Brave; Chrome uses the same mechanism. I built it because I needed a quick way to pull short pieces out of videos to make stickers with sound.
 
-El resultado es H.264 + AAC hasta 1080p, que se abre en QuickTime, en el iPhone y en WhatsApp.
+- A scissors button in the player opens the editor right under the video, around the point where it's playing.
+- One-minute strip: drag the in and out handles, move the strip 30 s back or forward, preview the piece in a loop.
+- Exact cut to the frame, MP4 with H.264 + AAC up to 1080p.
+- The file lands in `~/Downloads` with the video title and the range: `Big Buck Bunny (5m01s a 5m16s).mp4`.
 
-## Instalar
+The editor's buttons are in Spanish: **Entrada** (in), **Salida** (out), **Probar** (preview) and **Bajar** (download).
 
-Necesitás `yt-dlp` en `~/.local/bin/yt-dlp`, y `ffmpeg`, `ffprobe` y `node` en `/opt/homebrew/bin` (rutas fijas en `TOOLS`, dentro de `host/clipper_host.py`).
+## macOS
 
-1. Registrá el ayudante: `sh host/install.sh`. Escribe `com.ytclipper.host.json` en la carpeta `NativeMessagingHosts` de Brave (y de Chrome, si existe).
-2. En `brave://extensions`, prendé el modo desarrollador, tocá **Load unpacked** y elegí la carpeta `extension/`.
+1. Install yt-dlp, ffmpeg and a JavaScript runtime for yt-dlp (deno or node), for example with Homebrew:
+   ```sh
+   brew install yt-dlp ffmpeg deno
+   ```
+   The helper also finds them in `~/.local/bin` (`uv tool install yt-dlp`) and `/usr/local/bin`. It runs with the system Python (`/usr/bin/python3`, which comes with the Xcode Command Line Tools).
+2. Clone the repo and register the helper:
+   ```sh
+   git clone https://github.com/aerodiduch/youtube-clipper.git
+   sh youtube-clipper/host/install.sh
+   ```
+   It writes `com.ytclipper.host.json` in the `NativeMessagingHosts` folder of Brave (and of Chrome, if you have it).
+3. Open `brave://extensions` (or `chrome://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the `extension` folder.
 
-El ID de la extensión es siempre `cnkbfgkmgeiahmfncmnpkcpnpgbohdbh`, porque el `manifest.json` trae una `key` fija. Si lo cambiás, actualizá `EXT_ID` en `install.sh`.
+The extension ID is always `cnkbfgkmgeiahmfncmnpkcpnpgbohdbh`, because `manifest.json` carries a fixed `key`. The helper only answers that ID.
 
-## Usar
+## Use
 
-- Tijera en el reproductor: abre o cierra el editor.
-- Arrastrá los bordes de la selección para la entrada y la salida, o arrastrá la selección entera.
-- Tocá la tira para ir a ese punto del video.
-- `‹` y `›` mueven la tira 30 s. La entrada y la salida no se mueven con la tira: podés marcar la entrada, avanzar y marcar la salida más adelante.
-- **Entrada** y **Salida** marcan el punto donde está el video.
-- **Probar** reproduce la selección en loop.
-- Con la tira enfocada: flechas para ir cuadro a cuadro (con Shift, de a 1 s), `I` y `O` para entrada y salida, espacio para probar.
+- Scissors in the player: opens or closes the editor.
+- Drag the edges of the selection to set the in and out points, or drag the whole selection.
+- Click the strip to jump to that point of the video.
+- `‹` and `›` move the strip 30 s. The in and out points stay where they are, so you can set the in point, move forward and set the out point later.
+- **Entrada** and **Salida** set the in and out points where the video is.
+- **Probar** plays the selection in a loop.
+- With the strip focused: arrow keys move one frame (with Shift, one second), `I` and `O` set in and out, space plays the selection.
+- Closing the editor or leaving the video while it downloads cancels the download and leaves no file behind.
 
-## Si algo falla
+## If something doesn't work
 
-- El log del ayudante está en `~/Library/Logs/youtube-clipper.log`.
-- Un 403 de YouTube suele ser un `yt-dlp` viejo: `uv tool upgrade yt-dlp`.
+- **The download fails with a 403 from YouTube.** Your yt-dlp is out of date; YouTube changes often. Update it: `brew upgrade yt-dlp` or `uv tool upgrade yt-dlp`.
+- **"Falta instalar el ayudante en la Mac".** The helper isn't registered: run `sh host/install.sh` again.
+- **"Falta instalar en la Mac: …".** The helper can't find one of the tools it lists.
+- Everything the helper does goes to `~/Library/Logs/youtube-clipper.log`.
+
+## Security
+
+- The only permission the extension asks for is `nativeMessaging`, to talk to the helper.
+- The helper only answers this extension (`allowed_origins` in its manifest), checks the video ID and the range, writes only to `~/Downloads`, and "Mostrar en Finder" only opens files inside `~/Downloads`.
+
+## How it works
+
+The YouTube web player no longer lets a page ask for a piece of a video: it streams with SABR (POST requests in a format of its own), not byte ranges. So the extension doesn't download anything itself. It hands the video and the range to a helper on the Mac (`host/clipper_host.py`) through native messaging, the browser's official channel to a local program. The helper runs [yt-dlp](https://github.com/yt-dlp/yt-dlp) with `--download-sections`, which fetches only that range, and [ffmpeg](https://ffmpeg.org) cuts on the exact frame (`--force-keyframes-at-cuts`). In my tests a 12-second piece in 1080p at 60 fps took about 14 seconds.
+
+The extension is plain JavaScript (Manifest V3) and uses YouTube's own color variables, so it follows the light and dark themes.
+
+## License
+
+MIT. yt-dlp and ffmpeg are not included; they keep their own licenses.
