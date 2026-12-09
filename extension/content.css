@@ -1,0 +1,164 @@
+/* YouTube Clipper — uses YouTube's own theme variables so it follows light/dark. */
+.ytc-open svg { display: block; margin: auto; }
+
+.ytc-panel {
+  --ytc-fg: var(--yt-spec-text-primary, #f1f1f1);
+  --ytc-fg2: var(--yt-spec-text-secondary, #aaa);
+  --ytc-chip: var(--yt-spec-badge-chip-background, rgba(255, 255, 255, 0.1));
+  --ytc-chip-hover: var(--yt-spec-10-percent-layer, rgba(255, 255, 255, 0.2));
+  --ytc-bg: var(--yt-spec-base-background, #0f0f0f);
+  --ytc-red: var(--yt-spec-static-brand-red, #ff0033);
+  position: relative;
+  z-index: 1; /* above YouTube's ambient-mode glow */
+  margin: 12px 0;
+  font: 400 14px/20px "Roboto", "Arial", sans-serif;
+  color: var(--ytc-fg);
+  user-select: none;
+}
+
+.ytc-strip {
+  position: relative;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--ytc-chip);
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+  overflow: hidden;
+}
+.ytc-strip:focus-visible { box-shadow: 0 0 0 2px var(--ytc-fg); }
+
+.ytc-ticks { position: absolute; inset: 0; pointer-events: none; }
+.ytc-tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 6px;
+  background: var(--ytc-fg2);
+}
+.ytc-tick-major { height: 12px; }
+.ytc-tick-major::after {
+  content: attr(data-label);
+  position: absolute;
+  bottom: 16px;
+  left: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ytc-fg2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ytc-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--ytc-bg) 55%, transparent);
+  pointer-events: none;
+}
+.ytc-shade-l { left: 0; }
+.ytc-shade-r { right: 0; }
+
+.ytc-sel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--ytc-fg);
+  border-radius: 12px;
+  cursor: grab;
+}
+.ytc-h {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 14px;
+  background: var(--ytc-fg);
+  cursor: ew-resize;
+}
+.ytc-h::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 2px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 1px;
+  background: var(--ytc-bg);
+}
+.ytc-h-a { left: -2px; border-radius: 12px 0 0 12px; }
+.ytc-h-b { right: -2px; border-radius: 0 12px 12px 0; }
+/* The selection continues outside the window on that side. */
+.ytc-cut-a { border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.ytc-cut-b { border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.ytc-cut-a .ytc-h-a, .ytc-cut-b .ytc-h-b { display: none; }
+
+.ytc-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ytc-red);
+  pointer-events: none;
+}
+
+.ytc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+.ytc-group { display: flex; align-items: center; gap: 8px; }
+.ytc-range {
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ytc-len { margin-left: 8px; color: var(--ytc-fg2); font-weight: 400; }
+
+.ytc-btn {
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--ytc-chip);
+  color: var(--ytc-fg);
+  font: 500 14px/36px "Roboto", "Arial", sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.1s ease-out;
+}
+.ytc-btn:disabled { opacity: 0.4; cursor: default; }
+.ytc-btn:focus-visible { outline: 2px solid var(--ytc-fg); outline-offset: 2px; }
+.ytc-icon { width: 36px; padding: 0; font-size: 20px; }
+.ytc-primary {
+  --p: 0%;
+  min-width: 80px;
+  background: var(--ytc-fg);
+  color: var(--ytc-bg);
+}
+.ytc-busy .ytc-primary {
+  opacity: 1;
+  background: linear-gradient(90deg, var(--ytc-fg) var(--p), var(--ytc-chip-hover) var(--p));
+}
+@media (hover: hover) and (pointer: fine) {
+  .ytc-btn:not(:disabled):not(.ytc-primary):hover { background: var(--ytc-chip-hover); }
+  .ytc-primary:not(:disabled):hover { opacity: 0.9; }
+}
+
+.ytc-msg { max-width: 360px; font-size: 13px; color: var(--ytc-fg2); }
+.ytc-msg-err { color: var(--yt-spec-brand-danger, #ff4e45); }
+.ytc-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--yt-spec-call-to-action, #3ea6ff);
+  font: 500 14px "Roboto", "Arial", sans-serif;
+  cursor: pointer;
+}

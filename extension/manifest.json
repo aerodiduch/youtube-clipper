@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Clipper",
+  "version": "0.1.0",
+  "description": "Recorta y baja un pedazo del video de YouTube que estás mirando.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq2S3PZl36txUdxZxzEY+yxj0DRWtrkyR2Zgx4rb7NohGnZVX3+2veRsAOgoZyg3VpzYtznOAcExQBGep1X5xhaOKHzEUbeAl5BjjGcGd1+F9+ffnDw5dFO08rzJZLPoyG8CbcX58/gDcn9FKNxue6puIQttIjegj/X7Tx6f0UpQxOlgn+xu0J3jywufWys4F4JR2Oh5Tu0vdeGIdBcGvr7+lqgYmEuEsFZ6FJDAkOBMYRIgIuvya6SaoQ+pJ1brBvV5duUHqErYx4lLJcU+gx9Sf2i6zHc1pRO/MJbjgRGQCIFCnpHkfW9grH3nYtNGW9e+UrD0VZ1wOfDGKI4lYgQIDAQAB",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

@@ -1,0 +1,165 @@
+#!/usr/bin/python3
+"""Native messaging host for the YouTube Clipper extension.
+
+Brave/Chrome start this process with a minimal environment, so every tool is
+called by absolute path (see TOOLS). stdout carries only protocol frames:
+a 4-byte little-endian length followed by UTF-8 JSON. Everything else goes to
+the log file.
+"""
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+TOOLS = {
+    "yt_dlp": os.path.join(HOME, ".local/bin/yt-dlp"),
+    "ffmpeg": "/opt/homebrew/bin/ffmpeg",
+    "ffprobe": "/opt/homebrew/bin/ffprobe",
+    "node": "/opt/homebrew/bin/node",
+}
+OUT_DIR = os.path.join(HOME, "Downloads")
+LOG_PATH = os.path.join(HOME, "Library/Logs/youtube-clipper.log")
+# H.264 + AAC up to 1080p: plays in QuickTime, iPhone and WhatsApp.
+FORMAT = (
+    "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]"
+    "/b[vcodec^=avc1][height<=1080]"
+    "/bv*[height<=1080]+ba/b"
+)
+TIME_RE = re.compile(rb"time=(\d+):(\d+):(\d+(?:\.\d+)?)")
+VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def log(*parts):
+    with open(LOG_PATH, "a", encoding="utf-8") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(p) for p in parts) + "\n")
+
+
+def read_message():
+    raw = sys.stdin.buffer.read(4)
+    if len(raw) < 4:
+        return None
+    (length,) = struct.unpack("<I", raw)
+    return json.loads(sys.stdin.buffer.read(length).decode("utf-8"))
+
+
+def send(obj):
+    data = json.dumps(obj).encode("utf-8")
+    sys.stdout.buffer.write(struct.pack("<I", len(data)) + data)
+    sys.stdout.buffer.flush()
+
+
+def fmt_time(seconds):
+    total = int(max(0.0, seconds))
+    h, rest = divmod(total, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}h{m:02d}m{s:02d}s" if h else f"{m}m{s:02d}s"
+
+
+def safe_name(title):
+    title = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title or "clip")
+    title = re.sub(r"\s+", " ", title).strip(" .")
+    return title[:120] or "clip"
+
+
+def unique_path(base):
+    path = base + ".mp4"
+    n = 2
+    while os.path.exists(path):
+        path = f"{base} ({n}).mp4"
+        n += 1
+    return path
+
+
+def clip(msg):
+    video_id = msg.get("videoId", "")
+    start = float(msg["start"])
+    end = float(msg["end"])
+    if not VIDEO_ID_RE.match(video_id) or not (0 <= start < end) or end - start > 3600:
+        send({"type": "error", "message": "Pedido inválido"})
+        return
+    duration = end - start
+    base = os.path.join(
+        OUT_DIR, f"{safe_name(msg.get('title'))} ({fmt_time(start)} a {fmt_time(end)})"
+    )
+    out_path = unique_path(base)
+    tmp_tpl = out_path[:-4] + ".part-clip.%(ext)s"
+    cmd = [
+        TOOLS["yt_dlp"],
+        "--js-runtimes", f"node:{TOOLS['node']}",
+        "--ffmpeg-location", TOOLS["ffmpeg"],
+        "--no-playlist", "--newline",
+        "-f", FORMAT,
+        "--merge-output-format", "mp4",
+        "--download-sections", f"*{start:.3f}-{end:.3f}",
+        "--force-keyframes-at-cuts",
+        "-o", tmp_tpl,
+        f"https://www.youtube.com/watch?v={video_id}",
+    ]
+    log("clip", video_id, start, end, "->", out_path)
+    send({"type": "progress", "pct": 0})
+    t0 = time.time()
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert proc.stdout is not None
+    fd = proc.stdout.fileno()
+    tail = []
+    last_pct = -1
+    buf = b""
+    while True:
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            break
+        buf += chunk
+        parts = re.split(rb"[\r\n]", buf)
+        buf = parts.pop()
+        for line in parts:
+            if not line.strip():
+                continue
+            tail = (tail + [line.decode("utf-8", "replace")])[-30:]
+            m = TIME_RE.search(line)
+            if m:
+                done = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+                pct = int(min(99, done / duration * 100))
+                if pct > last_pct:
+                    last_pct = pct
+                    send({"type": "progress", "pct": pct})
+    code = proc.wait()
+    produced = tmp_tpl.replace("%(ext)s", "mp4")
+    if code != 0 or not os.path.exists(produced):
+        log("yt-dlp failed", code, "\n".join(tail))
+        err = next((l for l in reversed(tail) if "ERROR" in l), tail[-1] if tail else "")
+        send({"type": "error", "message": err.strip()[:300] or f"yt-dlp terminó con código {code}"})
+        return
+    os.replace(produced, out_path)
+    log("done", out_path, f"{time.time() - t0:.1f}s")
+    send({"type": "done", "path": out_path, "seconds": round(time.time() - t0, 1)})
+
+
+def main():
+    msg = read_message()
+    if msg is None:
+        return
+    try:
+        cmd = msg.get("cmd")
+        if cmd == "ping":
+            missing = [k for k, p in TOOLS.items() if not os.path.exists(p)]
+            send({"type": "pong", "missing": missing})
+        elif cmd == "clip":
+            clip(msg)
+        elif cmd == "reveal":
+            path = msg.get("path", "")
+            if path.startswith(OUT_DIR + os.sep) and os.path.exists(path):
+                subprocess.run(["/usr/bin/open", "-R", path], check=False)
+            send({"type": "ok"})
+        else:
+            send({"type": "error", "message": "Comando desconocido"})
+    except Exception as exc:  # report instead of dying silently
+        log("exception", repr(exc))
+        send({"type": "error", "message": str(exc)[:300]})
+
+
+if __name__ == "__main__":
+    main()
