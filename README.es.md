@@ -48,6 +48,20 @@ Extensión para navegadores basados en Chromium (Brave, Chrome, Edge, Vivaldi) q
 
 El ID de la extensión es siempre `cnkbfgkmgeiahmfncmnpkcpnpgbohdbh`, porque el `manifest.json` trae una `key` fija. El ayudante solo le responde a ese ID.
 
+## Instalar con un agente de IA
+
+Pegale esto a Claude Code, Codex u otro agente de programación que pueda correr comandos en tu computadora:
+
+```
+Instalá YouTube Clipper (https://github.com/aerodiduch/youtube-clipper) en esta computadora.
+Leé su README y seguí la sección de mi sistema operativo: instalá yt-dlp, ffmpeg y deno
+(o node) si faltan, cloná el repo en una carpeta donde pueda quedar y corré el instalador
+(host/install.sh en macOS y Linux, host\install.ps1 en Windows).
+Después corré las pruebas del ayudante con `python3 -m unittest discover -s tests` para
+comprobar que anda. Al final decime la ruta completa de la carpeta de la extensión, así la
+cargo en brave://extensions (o chrome://extensions) con el modo de desarrollador prendido.
+```
+
 ## Uso
 
 - Tijera en el reproductor: abre o cierra el editor.

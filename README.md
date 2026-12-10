@@ -50,6 +50,20 @@ The editor's buttons are in Spanish: **Entrada** (in), **Salida** (out), **Proba
 
 The extension ID is always `cnkbfgkmgeiahmfncmnpkcpnpgbohdbh`, because `manifest.json` carries a fixed `key`. The helper only answers that ID.
 
+## Install with an AI agent
+
+Paste this into Claude Code, Codex or another coding agent that can run commands on your computer:
+
+```
+Install YouTube Clipper (https://github.com/aerodiduch/youtube-clipper) on this computer.
+Read its README and follow the section for my operating system: install yt-dlp, ffmpeg
+and deno (or node) if they're missing, clone the repo into a folder where it can stay,
+and run the installer (host/install.sh on macOS and Linux, host\install.ps1 on Windows).
+Then run the helper's tests with `python3 -m unittest discover -s tests` to check it works.
+Finish by telling me the full path of the extension folder, so I can load it in
+brave://extensions (or chrome://extensions) with Developer mode on.
+```
+
 ## Use
 
 - Scissors in the player: opens or closes the editor.
