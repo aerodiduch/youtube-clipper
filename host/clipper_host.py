@@ -1,8 +1,9 @@
 #!/usr/bin/python3
 """Native messaging host for the YouTube Clipper extension.
 
-Brave/Chrome start this process with a minimal environment (no Homebrew in
-PATH), so the tools are looked up in the usual install folders (see TOOLS). stdout carries only protocol frames:
+Runs on macOS, Windows and Linux. On macOS the browser starts this process
+with a minimal PATH (no Homebrew), so the tools are also looked up in the usual
+install folders (see TOOLS). stdout carries only protocol frames:
 a 4-byte little-endian length followed by UTF-8 JSON. Everything else goes to
 the log file.
 """
@@ -10,6 +11,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import signal
 import struct
 import subprocess
@@ -17,16 +19,29 @@ import sys
 import threading
 import time
 
+WINDOWS = os.name == "nt"
+MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
-SEARCH_DIRS = [os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", os.path.join(HOME, ".deno/bin")]
+SEARCH_DIRS = [
+    os.path.join(HOME, ".local", "bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    os.path.join(HOME, ".deno", "bin"),
+    # winget puts its command-line tools here.
+    os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links"),
+]
 
 
 def find_tool(*names):
     for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
         for folder in SEARCH_DIRS:
-            path = os.path.join(folder, name)
-            if os.access(path, os.X_OK):
-                return path
+            for candidate in (name, name + ".exe"):
+                path = os.path.join(folder, candidate)
+                if os.path.isfile(path) and os.access(path, os.X_OK):
+                    return path
     return None
 
 
@@ -37,7 +52,12 @@ TOOLS = {
     "deno or node": find_tool("deno", "node"),
 }
 OUT_DIR = os.path.join(HOME, "Downloads")
-LOG_PATH = os.path.join(HOME, "Library/Logs/youtube-clipper.log")
+if MAC:
+    LOG_PATH = os.path.join(HOME, "Library", "Logs", "youtube-clipper.log")
+elif WINDOWS:
+    LOG_PATH = os.path.join(os.environ.get("LOCALAPPDATA", HOME), "youtube-clipper", "youtube-clipper.log")
+else:
+    LOG_PATH = os.path.join(HOME, ".local", "state", "youtube-clipper.log")
 # H.264 + AAC up to 1080p: plays in QuickTime, iPhone and WhatsApp.
 FORMAT = (
     "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]"
@@ -49,6 +69,7 @@ VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
 def log(*parts):
+    os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
     with open(LOG_PATH, "a", encoding="utf-8") as f:
         f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(p) for p in parts) + "\n")
 
@@ -98,6 +119,28 @@ def remove_partials(out_path):
             log("could not remove", path, repr(exc))
 
 
+def stop_tree(proc):
+    if WINDOWS:
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+
+def reveal(path):
+    if MAC:
+        cmd = ["/usr/bin/open", "-R", path]
+    elif WINDOWS:
+        # explorer only parses /select with the quoted path glued to the comma.
+        cmd = f'explorer /select,"{path}"'
+    else:
+        cmd = ["xdg-open", os.path.dirname(path)]
+    subprocess.run(cmd, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def clip(msg):
     video_id = msg.get("videoId", "")
     start = float(msg["start"])
@@ -130,9 +173,11 @@ def clip(msg):
     log("clip", video_id, start, end, "->", out_path)
     send({"type": "progress", "pct": 0})
     t0 = time.time()
+    # A process group of its own, so a cancel stops ffmpeg too.
+    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
     proc = subprocess.Popen(
         cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, start_new_session=True,
+        stderr=subprocess.STDOUT, **group,
     )
     cancelled = threading.Event()
 
@@ -142,10 +187,7 @@ def clip(msg):
         # os.read, not sys.stdin: Python 3.9 aborts at exit with a reader thread on sys.stdin.
         if not os.read(0, 1):
             cancelled.set()
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            stop_tree(proc)
 
     threading.Thread(target=cancel_on_eof, daemon=True).start()
     assert proc.stdout is not None
@@ -195,14 +237,14 @@ def main():
         if cmd == "ping":
             send({"type": "pong", "missing": missing})
         elif cmd == "clip" and missing:
-            send({"type": "error", "message": "Falta instalar en la Mac: " + ", ".join(missing)})
+            send({"type": "error", "message": "Falta instalar: " + ", ".join(missing)})
         elif cmd == "clip":
             clip(msg)
         elif cmd == "reveal":
             path = os.path.realpath(msg.get("path", ""))
-            if path.startswith(OUT_DIR + os.sep) and os.path.exists(path):
-                subprocess.run(["/usr/bin/open", "-R", path], check=False,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            inside = os.path.normcase(path).startswith(os.path.normcase(os.path.realpath(OUT_DIR)) + os.sep)
+            if inside and os.path.exists(path):
+                reveal(path)
             send({"type": "ok"})
         else:
             send({"type": "error", "message": "Comando desconocido"})

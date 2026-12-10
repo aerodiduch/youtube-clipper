@@ -1,9 +1,9 @@
-// Bridges the content script and the native host (yt-dlp + ffmpeg on the Mac).
+// Bridges the content script and the native host (yt-dlp + ffmpeg on the computer).
 const HOST = "com.ytclipper.host";
 
 function hostError(message) {
   if (/not found|forbidden/i.test(message || "")) {
-    return "Falta instalar el ayudante en la Mac (host/install.sh).";
+    return "Falta instalar el ayudante (ver el README).";
   }
   return message || "El ayudante se cerró sin responder.";
 }

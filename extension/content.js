@@ -313,7 +313,7 @@
         setMsg("");
         const link = document.createElement("button");
         link.className = "ytc-link";
-        link.textContent = "Mostrar en Finder";
+        link.textContent = /Mac/.test(navigator.platform) ? "Mostrar en Finder" : "Mostrar en la carpeta";
         link.title = name;
         link.onclick = () => chrome.runtime.sendMessage({ cmd: "reveal", path: msg.path });
         m.appendChild(link);
