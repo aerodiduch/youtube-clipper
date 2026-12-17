@@ -41,4 +41,21 @@ jobs:
           if (-not $json.path.EndsWith('clipper_host.bat')) { throw "bad manifest: $m" }
           python -c "import json,sys; json.loads(open(sys.argv[1],encoding='utf-8').read())" $m
           python -c "import json,struct,subprocess,sys; d=json.dumps({'cmd':'ping'}).encode(); r=subprocess.run([sys.argv[1]],input=struct.pack('<I',len(d))+d,capture_output=True).stdout; print(r); assert b'pong' in r" $json.path
+          # A second run with nothing to change makes no backup.
+          powershell -ExecutionPolicy Bypass -File host\install.ps1
+          if (@(Get-ChildItem host -Filter '*.bak-*').Count -ne 0) { throw 'an identical rerun made a backup' }
+          # A key that points elsewhere and a manifest that differs are kept as backups, then replaced.
+          $key = 'HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.ytclipper.host'
+          Set-Item -Path $key -Value 'C:\elsewhere\com.ytclipper.host.json'
+          Set-Content -Path host\com.ytclipper.host.json -Value '{}'
+          powershell -ExecutionPolicy Bypass -File host\install.ps1
+          $manifestBackups = @(Get-ChildItem host -Filter 'com.ytclipper.host.json.bak-*')
+          $registryBackups = @(Get-ChildItem host -Filter 'com.ytclipper.host.registry.bak-*.txt')
+          if ($manifestBackups.Count -ne 1) { throw "expected one manifest backup, found $($manifestBackups.Count)" }
+          if ($registryBackups.Count -ne 1) { throw "expected one registry backup, found $($registryBackups.Count)" }
+          if (-not (Select-String -Path $registryBackups[0].FullName -Pattern 'elsewhere' -Quiet)) { throw 'registry backup does not hold the old value' }
+          if ((Get-Item $key).GetValue('') -ne $m) { throw 'the key was not pointed back at the manifest' }
+          # And a third run again leaves no new backup.
+          powershell -ExecutionPolicy Bypass -File host\install.ps1
+          if (@(Get-ChildItem host -Filter '*.bak-*').Count -ne 2) { throw 'a rerun made another backup' }
 

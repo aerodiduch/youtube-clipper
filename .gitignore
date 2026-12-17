@@ -3,3 +3,4 @@
 __pycache__/
 host/clipper_host.bat
 host/com.ytclipper.host.json
+host/*.bak-*
